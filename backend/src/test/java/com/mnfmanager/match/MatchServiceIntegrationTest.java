@@ -395,4 +395,24 @@ public class MatchServiceIntegrationTest extends BaseIntegrationTest {
         assertThat(stats.getLosses()).isEqualTo((short) 0);
     }
 
+    @Test
+    void recordingAMatchReactivatesInactivePlayers() {
+        player1.setActive(false);
+        playerRepository.saveAndFlush(player1);
+
+        CreateMatchRequest request = new CreateMatchRequest();
+        request.setMatchDate(LocalDate.now());
+        request.setSeasonYear((short) TestSeasons.CURRENT);
+        request.setCaptainAId(captainA.getId());
+        request.setCaptainBId(captainB.getId());
+        request.setScoreA((short) 1);
+        request.setScoreB((short) 0);
+        request.setTeamAPlayerIds(List.of(captainA.getId(), player1.getId()));
+        request.setTeamBPlayerIds(List.of(captainB.getId()));
+        request.setGoalScorers(List.of());
+        matchService.createMatch(request);
+
+        assertThat(playerRepository.findById(player1.getId()).orElseThrow().getActive()).isTrue();
+    }
+
 }

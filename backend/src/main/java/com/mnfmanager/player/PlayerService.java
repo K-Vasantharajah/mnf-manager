@@ -43,7 +43,14 @@ public class PlayerService {
 
     @Transactional
     public Player createPlayer(Player player) {
-        log.info("Creating new player: {}", player.getName());
+        String name = player.getName() == null ? "" : player.getName().trim();
+        if (playerRepository.existsByNameIgnoreCase(name)) {
+            throw new IllegalStateException("A player called " + name
+                    + " already exists. Pick them from the list (tick 'Show inactive players'),"
+                    + " or add an initial to tell two players apart.");
+        }
+        player.setName(name);
+        log.info("Creating new player: {}", name);
         return playerRepository.save(player);
     }
 

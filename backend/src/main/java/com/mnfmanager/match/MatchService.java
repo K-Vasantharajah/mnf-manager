@@ -312,6 +312,9 @@ public class MatchService {
             return;
         playerIds.forEach(playerId -> {
             Player player = findPlayerById(playerId);
+            if (!Boolean.TRUE.equals(player.getActive())) {
+                player.setActive(true);
+            }
             MatchPlayer mp = new MatchPlayer();
             mp.setId(new MatchPlayerId(match.getId(), playerId));
             mp.setMatch(match);

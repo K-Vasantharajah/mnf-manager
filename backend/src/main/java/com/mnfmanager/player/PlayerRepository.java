@@ -38,4 +38,6 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
             ORDER BY p.name
             """)
     List<Player> findAllActiveWithRatingsAndStats();
+
+    boolean existsByNameIgnoreCase(String name);
 }
