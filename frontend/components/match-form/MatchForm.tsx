@@ -3,11 +3,12 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { usePlayers } from '@/lib/hooks';
+import { useAllPlayers } from '@/lib/hooks';
 import { useMatchForm } from '@/hooks/useMatchForm';
 import { AlertIcon } from '@/components/ui/icons';
 import { inputClass } from '@/components/ui/formStyles';
 import { OUTCOME_BADGE, outcome } from '@/lib/outcome';
+import type { Player } from '@/lib/types';
 import TeamSelector from './TeamSelector';
 import GoalScorerChip from './GoalScorerChip';
 import GoalScorerPicker from './GoalScorerPicker';
@@ -46,6 +47,60 @@ export interface MatchPayload {
   isExhibition: boolean;
 }
 
+function lastMonday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.toLocaleDateString('en-CA');
+}
+
+function CaptainScoreRow({
+  label,
+  captainId,
+  onCaptainChange,
+  score,
+  onScoreChange,
+  players,
+}: {
+  label: string;
+  captainId: number | '';
+  onCaptainChange: (id: number) => void;
+  score: number;
+  onScoreChange: (score: number) => void;
+  players: Player[];
+}) {
+  return (
+    <div className="flex items-end gap-3">
+      <div className="flex-1 min-w-0">
+        <label className="text-xs text-muted block mb-1.5">{label}</label>
+        <select
+          value={captainId}
+          onChange={(e) => onCaptainChange(Number(e.target.value))}
+          className={inputClass}
+        >
+          <option value="">Select captain</option>
+          {players.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+              {p.active ? '' : ' (inactive)'}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="w-20 shrink-0">
+        <label className="text-xs text-muted block mb-1.5 text-center">Goals</label>
+        <input
+          type="number"
+          min={0}
+          inputMode="numeric"
+          value={score}
+          onChange={(e) => onScoreChange(Number(e.target.value))}
+          className={`text-center font-mono ${inputClass}`}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function MatchForm({
   initial,
   showGameWeek = false,
@@ -61,8 +116,9 @@ export default function MatchForm({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: players } = usePlayers();
-  const activePlayers = players || [];
+  const { data: players } = useAllPlayers();
+  const allPlayers = players || [];
+  const [showInactive, setShowInactive] = useState(false);
 
   const {
     showAddPlayer,
@@ -88,18 +144,16 @@ export default function MatchForm({
     errorRef,
     showError,
     getPlayerName,
-  } = useMatchForm(activePlayers);
+  } = useMatchForm(allPlayers);
 
-  const [matchDate, setMatchDate] = useState(
-    initial?.matchDate ?? new Date().toISOString().split('T')[0]
-  );
+  const [matchDate, setMatchDate] = useState(initial?.matchDate ?? lastMonday());
   const [gameWeek, setGameWeek] = useState(initial?.gameWeek ?? '');
   const [captainAId, setCaptainAId] = useState<number | ''>(initial?.captainAId ?? '');
   const [captainBId, setCaptainBId] = useState<number | ''>(initial?.captainBId ?? '');
   const [scoreA, setScoreA] = useState(initial?.scoreA ?? 0);
   const [scoreB, setScoreB] = useState(initial?.scoreB ?? 0);
-  const [submitting, setSubmitting] = useState(false);
   const [isExhibition, setIsExhibition] = useState(initial?.isExhibition ?? false);
+  const [submitting, setSubmitting] = useState(false);
 
   const [initialised, setInitialised] = useState(!initial);
   if (initial && !initialised) {
@@ -108,6 +162,16 @@ export default function MatchForm({
     setGoalScorers(initial.goalScorers);
     setInitialised(true);
   }
+
+  const inMatch = new Set<number | ''>([
+    ...teamAPlayerIds,
+    ...teamBPlayerIds,
+    captainAId,
+    captainBId,
+  ]);
+  const selectablePlayers = allPlayers
+    .filter((p) => p.active || showInactive || inMatch.has(p.id))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
 
   const seasonYear = matchDate ? new Date(matchDate).getFullYear() : new Date().getFullYear();
   const goalsMatch = teamAGoals === scoreA && teamBGoals === scoreB;
@@ -154,6 +218,7 @@ export default function MatchForm({
         isExhibition,
       });
       await queryClient.invalidateQueries({ queryKey: ['matches'] });
+      await queryClient.invalidateQueries({ queryKey: ['players'] });
       router.push('/matches');
     } catch {
       showError(failureMessage);
@@ -198,95 +263,51 @@ export default function MatchForm({
               />
             </div>
           )}
-          <label className="flex items-start gap-2 mt-4 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isExhibition}
-              onChange={(e) => setIsExhibition(e.target.checked)}
-              className="accent-pitch mt-0.5"
-            />
-            <span className="text-sm text-paper">
-              Exhibition match
-              <span className="block text-xs text-muted mt-0.5">
-                Not counted in stats, ratings, streaks or milestones. Numbered EX1, EX2, … instead
-                of a game week.
-              </span>
-            </span>
-          </label>
         </div>
+
+        <label className="flex items-start gap-2 mt-4 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isExhibition}
+            onChange={(e) => setIsExhibition(e.target.checked)}
+            className="accent-pitch mt-0.5"
+          />
+          <span className="text-sm text-paper">
+            Exhibition match
+            <span className="block text-xs text-muted mt-0.5">
+              Not counted in stats, ratings, streaks or milestones. Numbered EX1, EX2, … instead of
+              a game week.
+            </span>
+          </span>
+        </label>
       </div>
 
       {/* Captains and score */}
       <div className="bg-surface border border-line rounded-xl p-5 mb-4">
         <h2 className="text-sm text-muted mb-4">Captains and score</h2>
-        <div className="flex items-center gap-4">
-          <div className="flex-1">
-            <label className="text-xs text-muted block mb-1.5">Captain A</label>
-            <select
-              value={captainAId}
-              onChange={(e) => {
-                const id = Number(e.target.value);
-                setCaptainAId(id);
-                if (id) {
-                  setTeamAPlayerIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-                }
-              }}
-              className={inputClass}
-            >
-              <option value="">Select captain</option>
-              {activePlayers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-end gap-2 pb-0.5">
-            <div className="text-center">
-              <label className="text-xs text-muted block mb-1.5">Score A</label>
-              <input
-                type="number"
-                min={0}
-                value={scoreA}
-                onChange={(e) => setScoreA(Number(e.target.value))}
-                className={`w-16 text-center font-mono ${inputClass}`}
-              />
-            </div>
-            <span className="text-muted text-lg font-light mb-2">&ndash;</span>
-            <div className="text-center">
-              <label className="text-xs text-muted block mb-1.5">Score B</label>
-              <input
-                type="number"
-                min={0}
-                value={scoreB}
-                onChange={(e) => setScoreB(Number(e.target.value))}
-                className={`w-16 text-center font-mono ${inputClass}`}
-              />
-            </div>
-          </div>
-
-          <div className="flex-1">
-            <label className="text-xs text-muted block mb-1.5">Captain B</label>
-            <select
-              value={captainBId}
-              onChange={(e) => {
-                const id = Number(e.target.value);
-                setCaptainBId(id);
-                if (id) {
-                  setTeamBPlayerIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-                }
-              }}
-              className={inputClass}
-            >
-              <option value="">Select captain</option>
-              {activePlayers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="space-y-3">
+          <CaptainScoreRow
+            label="Captain A"
+            captainId={captainAId}
+            onCaptainChange={(id) => {
+              setCaptainAId(id || '');
+              if (id) setTeamAPlayerIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+            }}
+            score={scoreA}
+            onScoreChange={setScoreA}
+            players={selectablePlayers}
+          />
+          <CaptainScoreRow
+            label="Captain B"
+            captainId={captainBId}
+            onCaptainChange={(id) => {
+              setCaptainBId(id || '');
+              if (id) setTeamBPlayerIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+            }}
+            score={scoreB}
+            onScoreChange={setScoreB}
+            players={selectablePlayers}
+          />
         </div>
 
         {/* What will be saved, so swapped scores are obvious before saving */}
@@ -302,10 +323,19 @@ export default function MatchForm({
       </div>
 
       {/* Team selection */}
+      <label className="flex items-center gap-2 text-sm text-muted mb-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={showInactive}
+          onChange={(e) => setShowInactive(e.target.checked)}
+          className="accent-pitch"
+        />
+        Show inactive players
+      </label>
       <div className="grid grid-cols-2 gap-4 mb-4">
         <TeamSelector
           captainName={captainAName}
-          activePlayers={activePlayers}
+          activePlayers={selectablePlayers}
           teamPlayerIds={teamAPlayerIds}
           otherTeamPlayerIds={teamBPlayerIds}
           captainId={captainAId}
@@ -313,7 +343,7 @@ export default function MatchForm({
         />
         <TeamSelector
           captainName={captainBName}
-          activePlayers={activePlayers}
+          activePlayers={selectablePlayers}
           teamPlayerIds={teamBPlayerIds}
           otherTeamPlayerIds={teamAPlayerIds}
           captainId={captainBId}
@@ -333,22 +363,28 @@ export default function MatchForm({
           </button>
         </div>
         {showAddPlayer && (
-          <div className="flex items-center gap-3 mt-4">
-            <input
-              type="text"
-              placeholder="Player name"
-              value={newPlayerName}
-              onChange={(e) => setNewPlayerName(e.target.value)}
-              className={`flex-1 ${inputClass}`}
-            />
-            <button
-              onClick={handleAddPlayer}
-              disabled={addingPlayer || !newPlayerName.trim()}
-              className="bg-pitch hover:opacity-90 text-ink px-4 py-2 rounded-lg text-sm transition-opacity disabled:opacity-30"
-            >
-              {addingPlayer ? 'Adding\u2026' : 'Add'}
-            </button>
-          </div>
+          <>
+            <p className="text-xs text-muted mt-3">
+              Check &ldquo;Show inactive players&rdquo; first: returning players are already in the
+              list.
+            </p>
+            <div className="flex items-center gap-3 mt-3">
+              <input
+                type="text"
+                placeholder="Player name"
+                value={newPlayerName}
+                onChange={(e) => setNewPlayerName(e.target.value)}
+                className={`flex-1 ${inputClass}`}
+              />
+              <button
+                onClick={handleAddPlayer}
+                disabled={addingPlayer || !newPlayerName.trim()}
+                className="bg-pitch hover:opacity-90 text-ink px-4 py-2 rounded-lg text-sm transition-opacity disabled:opacity-30"
+              >
+                {addingPlayer ? 'Adding\u2026' : 'Add'}
+              </button>
+            </div>
+          </>
         )}
       </div>
 
@@ -377,7 +413,7 @@ export default function MatchForm({
             team="A"
             captainName={captainAName}
             teamPlayerIds={teamAPlayerIds}
-            activePlayers={activePlayers}
+            activePlayers={selectablePlayers}
             goalScorers={goalScorers}
             onAdd={addGoalScorer}
           />
@@ -385,7 +421,7 @@ export default function MatchForm({
             team="B"
             captainName={captainBName}
             teamPlayerIds={teamBPlayerIds}
-            activePlayers={activePlayers}
+            activePlayers={selectablePlayers}
             goalScorers={goalScorers}
             onAdd={addGoalScorer}
           />

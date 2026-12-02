@@ -133,4 +133,14 @@ public class PlayerServiceIntegrationTest extends BaseIntegrationTest {
         assertThat(updated.getStrongFoot()).isEqualTo("Left");
         assertThat(updated.getPosition()).isEqualTo("ST");
     }
+
+    @Test
+    void refusesADuplicateName() {
+        playerRepository.save(Player.builder().name("Jay Test").strongFoot("Right").active(false).build());
+
+        assertThatThrownBy(() -> playerService.createPlayer(
+                Player.builder().name(" jay test ").strongFoot("Right").active(true).build()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already exists");
+    }
 }
